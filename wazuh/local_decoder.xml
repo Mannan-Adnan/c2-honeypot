@@ -1,0 +1,24 @@
+<!--
+  OPTIONAL enrichment decoder  →  /var/ossec/etc/decoders/local_decoder.xml (on the MANAGER)
+
+  The rules in local_rules.xml do NOT require this file. Wazuh's JSON decoder already
+  exposes src_ip/eventid/etc. as dynamic fields, and brute force is correlated with
+  <same_field>src_ip</same_field>.
+
+  This decoder additionally copies the JSON "src_ip" into Wazuh's internal "srcip"
+  field so that:
+    * the Wazuh dashboard shows the attacker IP in the standard Source IP column, and
+    * GeoIP enrichment / map visualisations work automatically.
+
+  It runs as a child of the built-in "json" decoder. After installing it, confirm with
+  wazuh-logtest that a Cowrie/Flask event now shows  srcip: <ip>  in the decoded fields.
+  If your Wazuh build does not attach children to "json", just skip this file — the
+  detection rules still work without it.
+-->
+
+<decoder name="honeypot-srcip">
+  <parent>json</parent>
+  <prematch>"src_ip":"</prematch>
+  <regex>"src_ip":"(\d+.\d+.\d+.\d+)"</regex>
+  <order>srcip</order>
+</decoder>

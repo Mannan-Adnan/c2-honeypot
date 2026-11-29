@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device Control — Fleet</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+           background: #0b0f17; color: #e6edf3; }
+    header { display: flex; align-items: center; justify-content: space-between;
+             padding: 14px 24px; border-bottom: 1px solid #1f2a3a; background: #121826; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #2ea043; box-shadow: 0 0 8px #2ea043; }
+    main { max-width: 920px; margin: 28px auto; padding: 0 20px; }
+    h2 { font-size: 15px; color: #9aa7bd; font-weight: 600; margin: 0 0 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid #1a2334; }
+    th { color: #7d8aa0; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+    tr:hover td { background: #0f1626; }
+    .pill { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .online { background: #0f2a17; color: #4ade80; }
+    .offline { background: #2a1010; color: #f87171; }
+    code { background: #0d1320; border: 1px solid #27354a; padding: 2px 6px; border-radius: 6px;
+           font-size: 11px; color: #9aa7bd; }
+    .api { margin-top: 26px; padding: 16px; border-radius: 10px; background: #121826; border: 1px solid #1f2a3a; }
+    .api h3 { margin: 0 0 8px; font-size: 13px; color: #e6edf3; }
+    pre { margin: 0; overflow-x: auto; color: #8aa0c4; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="dot"></span>Device Control Console</div>
+    <div style="color:#7d8aa0;font-size:12px">admin · c2-prod-01</div>
+  </header>
+  <main>
+    <h2>Managed devices ({{ devices|length }})</h2>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Address</th><th>Status</th><th>Last seen</th></tr>
+      </thead>
+      <tbody>
+        {% for d in devices %}
+        <tr>
+          <td><code>{{ d.id }}</code></td>
+          <td>{{ d.name }}</td>
+          <td>{{ d.ip }}</td>
+          <td><span class="pill {{ d.status }}">{{ d.status }}</span></td>
+          <td>{{ d.last_seen }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <!-- This "documentation" is bait: it tells an attacker exactly how to hit /push. -->
+    <div class="api">
+      <h3>Dispatch command → POST /push</h3>
+      <pre>curl -X POST https://&lt;host&gt;/push \
+     -H "Authorization: Bearer {{ push_token }}" \
+     -H "Content-Type: application/json" \
+     -d '{"target":"all","cmd":"&lt;command&gt;"}'</pre>
+    </div>
+  </main>
+</body>
+</html>

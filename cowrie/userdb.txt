@@ -1,0 +1,24 @@
+# Cowrie fake credential database  →  copy to  cowrie/etc/userdb.txt
+#
+# Format:   <username>:<uid-ignored>:<password>
+#   *   wildcard          !   deny
+# Cowrie tries lines top-to-bottom; first match wins.
+#
+# STRATEGY: accept only a SMALL set of decoy creds (these grant the fake shell and
+# fire rule 100103 "successful decoy login"). Everything else FAILS, which feeds the
+# brute-force detector (rule 100102). Do NOT use '*' to accept everything — a blanket
+# accept makes "they used the decoy creds" indistinguishable from random brute force.
+
+# ---- the decoy creds that "work" (make them plausible for a C2 box) ----
+root:x:root
+root:x:toor
+root:x:admin
+admin:x:admin
+admin:x:admin123
+c2admin:x:C2pass2024!
+deploy:x:deploy
+
+# ---- explicitly deny a couple of obvious ones so brute force still fails on them ----
+# (optional – everything not listed above already fails)
+root:x:!123456
+root:x:!password

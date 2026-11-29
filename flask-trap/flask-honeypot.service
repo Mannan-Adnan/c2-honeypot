@@ -1,0 +1,32 @@
+# systemd unit for the Flask C2 decoy  →  /etc/systemd/system/flask-honeypot.service
+[Unit]
+Description=Flask C2 decoy (fake /devices admin panel + /push trap)
+After=network.target
+
+[Service]
+Type=simple
+User=flaskhp
+Group=flaskhp
+WorkingDirectory=/opt/flask-honeypot
+Environment=HP_LOG_FILE=/var/log/flask-honeypot/honeypot.log
+# Comma-separated IPs that are allowed to POST /push without tripping the money-shot
+# rule (your own monitoring / smoke-test host). Leave empty to treat EVERYONE as hostile.
+Environment=HP_WHITELIST=
+Environment=HP_DECOY_USER=admin
+Environment=HP_DECOY_PASS=c2-admin-2024
+# Set to 1 ONLY if a reverse proxy / cloud LB sits in front and sets X-Forwarded-For.
+Environment=HP_TRUST_XFF=0
+ExecStart=/opt/flask-honeypot/venv/bin/gunicorn \
+          --workers 2 --bind 0.0.0.0:8080 \
+          --access-logfile - --error-logfile - \
+          app:app
+Restart=on-failure
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/log/flask-honeypot
+
+[Install]
+WantedBy=multi-user.target

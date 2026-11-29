@@ -1,0 +1,25 @@
+# systemd unit for Cowrie  →  /etc/systemd/system/cowrie.service
+# Runs Cowrie in the foreground under the dedicated 'cowrie' user.
+[Unit]
+Description=Cowrie SSH honeypot
+After=network.target
+
+[Service]
+Type=simple
+User=cowrie
+Group=cowrie
+# cowrie's start script activates its own virtualenv; we call the binary directly.
+WorkingDirectory=/home/cowrie/cowrie
+# bin/cowrie is Cowrie's wrapper: it activates cowrie-env and runs twistd.
+# "-n" = no daemonize, stay in foreground so systemd manages the process.
+ExecStart=/home/cowrie/cowrie/bin/cowrie start -n
+Restart=on-failure
+RestartSec=5
+# Hardening: Cowrie never needs these.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/cowrie/cowrie/var
+
+[Install]
+WantedBy=multi-user.target

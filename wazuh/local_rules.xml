@@ -1,0 +1,117 @@
+<!--
+  Honeypot detection rules  →  /var/ossec/etc/rules/local_rules.xml  (on the MANAGER)
+  Reload with:  sudo /var/ossec/bin/wazuh-control restart
+  Test with:    /var/ossec/bin/wazuh-logtest   (paste sample events from agent-localfiles.md)
+
+  Both sensors log JSON, so Wazuh's built-in JSON decoder exposes every key as a
+  dynamic field (eventid, src_ip, username, user_agent, ...). We correlate brute force
+  with <same_field>src_ip</same_field> because Wazuh does NOT map Cowrie's "src_ip"
+  onto the internal "srcip" field that <same_srcip/> needs.
+
+  Custom rule IDs must be >= 100000.  Levels: 12/15 = high-priority alerts.
+-->
+
+<group name="honeypot,cowrie,">
+
+  <!-- 100100 · base: any Cowrie event -->
+  <rule id="100100" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="eventid">cowrie.</field>
+    <description>Cowrie honeypot event: $(eventid)</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 100101 · a single failed SSH login (wrong decoy cred) -->
+  <rule id="100101" level="5">
+    <if_sid>100100</if_sid>
+    <field name="eventid">cowrie.login.failed</field>
+    <description>Cowrie: failed SSH login $(username)/$(password) from $(src_ip)</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <!-- 100102 · SSH BRUTE FORCE: 5+ failed logins within 60s from the same IP -->
+  <rule id="100102" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>100101</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>Cowrie: SSH brute force - 5+ failed logins in 60s from $(src_ip)</description>
+    <group>authentication_failures,ssh_bruteforce,</group>
+  </rule>
+
+  <!-- 100103 · SUCCESSFUL decoy-credential login: the attacker thinks they're in -->
+  <rule id="100103" level="12">
+    <if_sid>100100</if_sid>
+    <field name="eventid">cowrie.login.success</field>
+    <description>Cowrie: SUCCESSFUL decoy login $(username)/$(password) from $(src_ip) - intruder believes access is granted</description>
+    <group>authentication_success,honeypot_triggered,</group>
+  </rule>
+
+  <!-- 100104 · a command typed inside the fake shell -->
+  <rule id="100104" level="8">
+    <if_sid>100100</if_sid>
+    <field name="eventid">cowrie.command.input</field>
+    <description>Cowrie: intruder ran a command from $(src_ip): $(input)</description>
+    <group>honeypot_triggered,</group>
+  </rule>
+
+  <!-- 100105 · a file pulled into the honeypot (malware sample captured) -->
+  <rule id="100105" level="10">
+    <if_sid>100100</if_sid>
+    <field name="eventid">cowrie.session.file_download</field>
+    <description>Cowrie: intruder downloaded a file from $(src_ip) - sample captured ($(url))</description>
+    <group>honeypot_triggered,malware,</group>
+  </rule>
+
+</group>
+
+
+<group name="honeypot,flask,c2_decoy,">
+
+  <!-- 100200 · base: any C2-decoy event -->
+  <rule id="100200" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="eventid">flask.</field>
+    <description>C2 decoy panel event: $(eventid)</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 100201 · HTTP scan / recon of the panel (/, /.env, /admin, GET /push, ...) -->
+  <rule id="100201" level="5">
+    <if_sid>100200</if_sid>
+    <field name="eventid">flask.scan</field>
+    <description>C2 decoy: HTTP recon $(http_method) $(path) from $(src_ip) UA[$(user_agent)]</description>
+    <group>recon,web_scan,</group>
+  </rule>
+
+  <!-- 100202 · failed login to the fake admin panel -->
+  <rule id="100202" level="5">
+    <if_sid>100200</if_sid>
+    <field name="eventid">flask.login.failed</field>
+    <description>C2 decoy: failed admin login $(username)/$(password) from $(src_ip)</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <!-- 100203 · admin-panel brute force: 5+ failed logins within 60s from same IP -->
+  <rule id="100203" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>100202</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>C2 decoy: admin panel brute force from $(src_ip)</description>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- 100204 · SUCCESSFUL decoy admin login: they believe they reached the C2 panel -->
+  <rule id="100204" level="12">
+    <if_sid>100200</if_sid>
+    <field name="eventid">flask.login.success</field>
+    <description>C2 decoy: SUCCESSFUL decoy admin login from $(src_ip) - intruder believes they are in the C2 console</description>
+    <group>honeypot_triggered,</group>
+  </rule>
+
+  <!-- 100205 · THE MONEY SHOT: POST /push from a non-whitelisted IP -->
+  <rule id="100205" level="15">
+    <if_sid>100200</if_sid>
+    <field name="eventid">flask.push</field>
+    <description>C2 decoy: /push COMMAND INJECTION attempt from $(src_ip) UA[$(user_agent)] - someone thinks they found the live C2</description>
+    <group>honeypot_triggered,c2_interaction,attack,</group>
+  </rule>
+
+</group>
