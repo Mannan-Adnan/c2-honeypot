@@ -67,9 +67,12 @@ HoneyPot/
 │   ├── local_rules.xml           the 12 detection rules
 │   └── agent-localfiles.md       ossec.conf <localfile> blocks for the agent
 ├── analysis/
-│   └── parse_hits.py             build the attacker IP/UA/payload table
+│   ├── parse_hits.py             build the attacker IP/UA/payload table
+│   └── attackers.csv             captured per-IP data from the live run
+├── REPORT.md                     the write-up (results of the 48h run)
 └── writeup/
-    └── WRITEUP-template.md        fill-in-the-blanks deliverable
+    ├── Honeypot-C2-Report.pdf    print-ready version of the report
+    └── evidence/                 screenshots referenced in the report
 ```
 
 ## Deploy order (≈30 min)
@@ -85,8 +88,8 @@ HoneyPot/
    `sudo /var/ossec/bin/wazuh-control restart`. Validate each rule with
    `wazuh-logtest` (sample events are in `wazuh/agent-localfiles.md`).
 6. **Open the firewall** for 22 and 8080 inbound; let it run **48 hours**.
-7. **Harvest** — `python3 analysis/parse_hits.py` to build the attacker table, then fill
-   in `writeup/WRITEUP-template.md`.
+7. **Harvest** — `python3 analysis/parse_hits.py` to build the attacker table, then write
+   up the results (see [`REPORT.md`](REPORT.md) for this run's write-up).
 
 ## Done-when checklist
 
