@@ -20,6 +20,7 @@ Defaults point at the standard install paths, so on the honeypot you can just ru
 """
 import argparse
 import csv
+import glob
 import json
 import sys
 from collections import defaultdict
@@ -39,6 +40,19 @@ def read_jsonl(path):
                     continue
     except FileNotFoundError:
         print(f"[!] not found, skipping: {path}", file=sys.stderr)
+
+
+def read_rotated(base):
+    """Yield events from the log file plus any rotated siblings.
+
+    Cowrie rotates its JSON log daily into cowrie.json.YYYY-MM-DD, so reading
+    only the current file would drop earlier days. This reads base and base.* .
+    """
+    paths = sorted(set(glob.glob(base) + glob.glob(base + ".*")))
+    if not paths:
+        paths = [base]  # let read_jsonl emit the not-found notice
+    for p in paths:
+        yield from read_jsonl(p)
 
 
 def new_rec():
@@ -74,8 +88,8 @@ def main():
     ips = defaultdict(new_rec)
     money_shots = []   # list of (ip, ua, body) for every /push hit
 
-    # ---- Cowrie (SSH) ----
-    for e in read_jsonl(args.cowrie):
+    # ---- Cowrie (SSH) ---- (includes rotated cowrie.json.* files)
+    for e in read_rotated(args.cowrie):
         ip = e.get("src_ip")
         if not ip:
             continue
@@ -103,8 +117,8 @@ def main():
             if url:
                 rec["downloads"].add(url)
 
-    # ---- Flask (HTTP) ----
-    for e in read_jsonl(args.flask):
+    # ---- Flask (HTTP) ---- (includes any rotated honeypot.log.* files)
+    for e in read_rotated(args.flask):
         ip = e.get("src_ip")
         if not ip:
             continue

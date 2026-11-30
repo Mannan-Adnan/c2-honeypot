@@ -13,10 +13,10 @@ SSH brute force, use of the decoy credentials ("they think they're in"), and any
 `POST /push` from a non-whitelisted IP — **the money shot**.
 
 > **Results of the live run are written up in [`REPORT.md`](REPORT.md)** (with a
-> print-ready PDF in [`writeup/`](writeup/)). Short version: 26 distinct source IPs in the
-> capture window — real research scanners (Palo Alto, Censys-class, zgrab, Infrawatch) found
-> and fingerprinted the decoy within hours; the full detection pipeline is proven firing on
-> both live and controlled traffic.
+> print-ready PDF in [`writeup/`](writeup/)). Short version: **142 distinct source IPs** over a
+> ~45h window (98 probing SSH, 46 the web panel) — real research scanners (Palo Alto, Censys-class,
+> zgrab, Infrawatch) found and fingerprinted the decoy within hours; the full detection pipeline is
+> proven firing on both live and controlled traffic.
 
 ```
                        public internet (scanners + attackers)
@@ -93,9 +93,9 @@ HoneyPot/
 
 ## Done-when checklist
 
-- [x] Cowrie logged inbound SSH probes (12 external IPs; mostly banner-grabbers)
-- [x] Flask logged HTTP scans (`flask.scan`) from real research scanners
-- [x] Wazuh rule **100201** (HTTP scan) fired on live traffic — 12 alerts
+- [x] Cowrie logged inbound SSH probes (98 distinct IPs; mostly banner-grabbers, a few auth attempts)
+- [x] Flask logged HTTP scans (`flask.scan`) from real research scanners (46 distinct IPs)
+- [x] Wazuh rule **100201** (HTTP scan) fired on live traffic
 - [x] Wazuh rules **100102 / 100103 / 100104 / 100205** validated firing (`wazuh-logtest` + controlled test)
 - [ ] *(open)* Rule **100205** on a **wild** `POST /push` — no protocol-aware actor found the decoy in the window (see [`REPORT.md`](REPORT.md) §4)
 
