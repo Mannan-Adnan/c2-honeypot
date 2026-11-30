@@ -9,8 +9,8 @@ every scanner and every attacker who finds it. Two sensors feed one Wazuh manage
 | **Flask trap** | The C2's `/devices` admin panel + `/push` command endpoint | 8080 | `honeypot.log` (JSON lines) |
 
 Both logs are shipped to **Wazuh** by the agent and matched by custom rules that fire on:
-SSH brute force, use of the decoy credentials ("they think they're in"), and any
-`POST /push` from a non-whitelisted IP — **the money shot**.
+SSH brute force, use of the decoy credentials (a successful login to the fake shell), and any
+`POST /push` from a non-whitelisted IP (an attempt to drive the fake C2).
 
 > **Results of the live run are written up in [`REPORT.md`](REPORT.md)** (with a
 > print-ready PDF in [`writeup/`](writeup/)). Short version: **152 distinct source IPs** over a

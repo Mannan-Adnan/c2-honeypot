@@ -1,82 +1,84 @@
-# Honeypot in Front of a C2
+# C2 Honeypot: Deployment and Observation Report
 
-**Standing a decoy C2 on the public internet and turning every scan into a detection.**
+Prepared by: Mannan Adnan
+Date: 30 November 2026
+Environment: AWS EC2 (ap-southeast-2), isolated public host, separate from any production asset
+Monitoring window: 28 Nov 16:02 to 30 Nov 17:05 UTC (approximately 49 hours)
+Purpose: Pre-employment technical screening exercise
 
-`Mannan Adnan` · Security screening task · AWS EC2 (ap-southeast-2)
-A print-ready PDF of this report is at [`writeup/Honeypot-C2-Report.pdf`](writeup/Honeypot-C2-Report.pdf).
+A print-ready PDF of this report is at [writeup/Honeypot-C2-Report.pdf](writeup/Honeypot-C2-Report.pdf).
 
----
+## 1. Executive summary
 
-## 1. The task
+I deployed a honeypot configured to impersonate a high-value command-and-control (C2) server and exposed it on a public IP address for roughly 49 hours. The goal was to attract and record reconnaissance and intrusion attempts aimed at C2-style infrastructure, and to confirm that a SIEM would raise alerts on that activity. During the window the honeypot recorded 152 distinct source IP addresses. Most were automated scanners and banner-grabbing survey hosts; a small number attempted SSH authentication. No external source completed a login to the emulated shell or interacted with the fake C2 command endpoint. All detection rules fired as written against both live traffic and controlled test events.
 
-Stand up a honeypot that impersonates a high-value command-and-control (C2) server, expose it on a public IP, and capture whoever comes looking. Wire it into a SIEM so intrusion attempts raise alerts, run it live for 48 hours, and report what was seen.
+## 2. Scope and environment
 
-Putting a decoy *in front of* an offensive asset has a specific payoff: the real C2 keeps near-zero exposure, while an identical-looking decoy on a throwaway IP turns every scan into intelligence — and tells you the moment someone is hunting *your* infrastructure rather than spraying the whole internet.
+The honeypot ran on a single disposable EC2 instance kept separate from any production system. Two sensors were exposed, both presenting as the same fake C2 host (hostname c2-prod-01):
 
-## 2. What I built
+| Sensor | Service emulated | Port | Log file |
+|--------|------------------|------|----------|
+| Cowrie | SSH access to the C2 | 22 (redirected to 2222) | cowrie.json |
+| Flask application | C2 web console and /push command API | 8080 | honeypot.log |
 
-Two sensors, both dressed as the same fake C2 node (hostname `c2-prod-01`), plus a SIEM that watches them. Nothing in the decoy touches real infrastructure.
+Administrative SSH was moved to a high port (64222) so that port 22 served the honeypot only. A Wazuh manager on the same host collected both JSON logs and evaluated them against custom rules. The emulated shell is non-interactive at the OS level: commands are recorded and any downloads are captured but never executed.
 
-| Sensor | Impersonates | Port | Captures |
-|--------|--------------|------|----------|
-| Cowrie (SSH) | C2 operator SSH access | 22 → 2222 | every login attempt, command typed, and file pulled into the fake shell |
-| Flask panel | C2 web console + command API | 8080 | every request, login, and `POST /push` payload with full headers and body |
-| Wazuh | — | — | reads both JSON logs, correlates by source IP, raises alerts |
+## 3. Detection content
 
-**The bait.** The SSH box accepts a small set of guessable operator credentials (`root/toor`, `c2admin/C2pass2024!`) and drops the intruder into a convincing fake root shell. The web panel shows a fake fleet of managed devices and openly documents a `POST /push` command endpoint, complete with a decoy bearer token. Anyone who then calls `/push` believes they have found a live C2 and is trying to drive it — that request is the single highest-value event the whole system is built to catch.
+Twelve custom Wazuh rules were written against the JSON fields produced by the two sensors. SSH brute force is correlated by source IP over a 60-second window. The rules most relevant to this report are listed below. Each was tested with wazuh-logtest before the host was exposed (Figure 4). The full rule set is in [wazuh/local_rules.xml](wazuh/local_rules.xml).
 
-## 3. Detection
+| Rule ID | Level | Condition |
+|---------|-------|-----------|
+| 100102 | 10 | Five or more failed SSH logins within 60 seconds from one source |
+| 100103 | 12 | Successful login using decoy credentials |
+| 100104 | 8 | Command executed inside the emulated shell |
+| 100201 | 5 | HTTP reconnaissance against the web console |
+| 100205 | 15 | POST request to /push from a non-whitelisted source |
 
-Twelve custom Wazuh rules key off the JSON both sensors emit; the key detections are below. Brute force is correlated per source IP over a 60-second window. Each rule was validated with `wazuh-logtest` before go-live (evidence E4).
+## 4. Observations
 
-| Rule | Level | Fires on |
-|------|-------|----------|
-| 100102 | 10 | SSH brute force — 5+ failed logins in 60s from one IP |
-| 100103 | 12 | successful decoy SSH login (the intruder is "in") |
-| 100104 | 8 | command run inside the fake shell |
-| 100201 | 5 | HTTP reconnaissance of the panel |
-| **100205** | **15** | **`POST /push` from a non-whitelisted IP — the tripwire** |
+Over the monitoring window the honeypot recorded 152 distinct source IP addresses, 151 external and one internal test host. Of these, 107 contacted the SSH sensor and 47 contacted the web console.
 
-Full rule set: [`wazuh/local_rules.xml`](wazuh/local_rules.xml).
+Web traffic. The web console was located and fingerprinted by several recognised internet survey services within hours of exposure, a number of them returning more than once. Rule 100201 generated HTTP reconnaissance alerts throughout the window.
 
-## 4. What the live window caught
+SSH traffic. The SSH sensor received the larger share of traffic. The majority of connections were automated version and banner surveys (ZGrab SSH Survey, SSH-2.0-Go and libssh clients). A smaller number of hosts submitted credentials, including attempts against the root account using a blank password and using random username and password pairs. One host sent a TLS handshake to the SSH port, which is consistent with a scanner probing the wrong protocol.
 
-Capture window: **28 Nov 16:02 – 30 Nov 17:05 UTC** (~49 hours of live exposure). **152 distinct source IPs** reached the decoy — 151 external, plus my own test host. They split across the two sensors: **107** distinct IPs probed the SSH honeypot and **47** hit the web panel. The traffic fell cleanly into two groups.
+No deeper interaction was observed. No external source completed a login to the emulated shell, and none sent a request to the /push endpoint. The successful decoy logins, shell commands and /push requests shown in the evidence were produced by my own controlled test to confirm the end-to-end detection path, and are identified as such.
 
-**Internet background scanning (real).** The web panel was found and fingerprinted by recognisable infrastructure scanners within hours:
+## 5. Indicators observed
 
-| Source IP | Identified as |
-|-----------|---------------|
-| 69.5.169.209 | Infrawatch infrastructure scanner (7 hits) |
-| 147.185.133.9 | Palo Alto Networks research scanner |
-| 185.247.137.251 | InternetMeasurement (Censys-class survey) |
-| 20.65.202.124, 40.74.208.35 | zgrab internet survey |
-| 185.226.93.242 | Go-http-client bot |
+A representative sample of external sources is listed below. The full set of 152 sources, with timestamps, user agents and request detail, is in [analysis/attackers.csv](analysis/attackers.csv) (generated by [analysis/parse_hits.py](analysis/parse_hits.py)).
 
-Wazuh rule **100201** fired on this live HTTP recon throughout the run. On SSH the volume was higher still: **107 distinct IPs** connected — overwhelmingly automated survey scanners and banner-grabbers (ZGrab SSH Survey, SSH-2.0-Go, libssh clients). A handful went further and made outright credential attempts (root with a blank password, and random username/password pairs); one even threw a TLS handshake at the SSH port.
+| Source IP | Observed activity | Attribution |
+|-----------|-------------------|-------------|
+| 69.5.169.209 | 7 HTTP requests to the console | Infrawatch survey scanner |
+| 147.185.133.9 | HTTP reconnaissance | Palo Alto Networks research scanner |
+| 185.247.137.251 | HTTP reconnaissance | InternetMeasurement (Censys-class) |
+| 20.65.202.124, 40.74.208.35 | HTTP reconnaissance | zgrab internet survey |
+| 185.226.93.242 | Repeated HTTP requests | Go-http-client bot |
+| 198.235.24.177 | SSH banner survey | ZGrab SSH Survey |
 
-**No protocol-aware interaction.** Across the window no outside party completed a decoy login or called `/push`. The successful decoy logins, in-shell commands, and `/push` captures in the evidence were generated from my own controlled test to prove the full detection path end to end, and are labelled as such.
+## 6. Analysis
 
-**That negative result is itself a finding.** Over ~49 hours on a fresh, un-indexed IP, the decoy drew heavy automated reconnaissance (152 IPs) but no one who understood the C2's command protocol. A targeted actor hunting this specific infrastructure would have tripped rule 100205 the instant they touched `/push` — the tripwire was armed and is proven to fire.
+Over approximately 49 hours a previously unused and unindexed IP address attracted a steady and sizeable volume of automated reconnaissance, but no activity from a source that understood the C2 command protocol. The absence of any /push interaction is itself a useful result. It indicates that during this window the host drew only generic internet scanning rather than targeted interest in this particular infrastructure. Had a targeted actor reached the /push endpoint, rule 100205 (level 15) would have alerted at once; that rule was confirmed to fire during testing.
 
-The full per-IP breakdown is in [`analysis/attackers.csv`](analysis/attackers.csv), generated by [`analysis/parse_hits.py`](analysis/parse_hits.py).
+Running the decoy on a disposable host, separate from the protected asset, meant this monitoring was achieved without exposing the real C2 at any point.
 
-## 5. Takeaways
+## 7. Recommendations
 
-- The pipeline works end to end: sensor → JSON log → Wazuh → correlated alert, verified on both live and controlled traffic.
-- Background scanning is constant and heavy — a brand-new, un-indexed IP drew 152 distinct source IPs in ~49 hours, 107 of them probing the SSH port alone. That is a useful baseline for what "normal noise" looks like.
-- Separating the decoy from the real asset is the right posture: an early-warning tripwire that costs the protected C2 no exposure.
-- Next step for a longer run: seed the decoy where targeted actors look (search-engine indexing, paste sites) to draw protocol-aware interaction, and add GeoIP / AbuseIPDB enrichment to the per-IP table.
+- For a longer engagement, index the decoy where targeted actors are more likely to find it (search engines, paste sites) to test for protocol-aware interaction.
+- Add GeoIP and reputation enrichment (for example AbuseIPDB) to the source IP data to speed up triage.
+- Retain the raw logs and the attacker CSV as a baseline for what normal internet background scanning looks like against this environment.
 
-## Evidence
+## Appendix: evidence
 
-Screenshots are in [`writeup/evidence/`](writeup/evidence/) and embedded in the PDF.
+Screenshots are in [writeup/evidence/](writeup/evidence/) and embedded in the PDF.
 
-- **E1** — Decoy SSH login: operator credentials accepted, fake root shell on `c2-prod-01`, commands recorded.
-- **E2** — The web bait: fake Device Control Console fleet and the documented `POST /push` endpoint.
-- **E3** — Captured events in the Flask log (JSON) including the `/push` payload with source IP, User-Agent and body.
-- **E4** — Wazuh validation and live alerts: rules 100102 / 100201 / 100103 / 100104 / 100205 all firing.
+- Figure 1. Emulated SSH session: decoy credentials accepted, fake root shell on c2-prod-01, commands recorded.
+- Figure 2. Web console: fake managed-device fleet and the documented POST /push command endpoint.
+- Figure 3. Flask log (JSON): scans, a decoy login and a /push request with source IP, user agent and body.
+- Figure 4. Wazuh rule validation and live alerts (rules 100102, 100201, 100103, 100104, 100205).
 
 ## Reproduce
 
-Deploy order and commands are in [`README.md`](README.md). In short: fresh VPS → `setup-cowrie.sh` → `setup-flask.sh` → Wazuh agent + rules → open firewall → run → `parse_hits.py`.
+Deployment steps are in [README.md](README.md): fresh VPS, run setup-cowrie.sh, run setup-flask.sh, install the Wazuh agent and rules, open the firewall, then run analysis/parse_hits.py to build the attacker table.
